@@ -1,7 +1,7 @@
 import hashlib, json, os, re, shutil, sys
 S = "/tmp/claude-0/s/815616507757/scratchpad/"
 R = "/home/user/cotl/"
-VER = "26/12/6"
+VER = "26/12/8"
 REL = R + "Platform/Releases/" + VER + "/"
 APK = R + "Platform/Apk/"
 for d in (REL + "Engine", REL + "Files", APK):

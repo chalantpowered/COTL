@@ -1,5 +1,5 @@
---- /tmp/claude-0/s/815616507757/scratchpad/CotlOnly/engine.js	2026-12-13 02:40:55.364630021 +0000
-+++ /tmp/claude-0/s/815616507757/scratchpad/Patched/engine.js	2026-12-13 03:43:28.066958559 +0000
+--- a/engine.js
++++ b/engine.js
 @@ -1,3 +1,7 @@
 +(function(){var A=Atomics,w=A.wait,wa=A.waitAsync,n=A.notify;
 +A.wait=function(a,i,v,t){console.log("[T] Atomics.wait idx="+i+" t="+t);try{return w.call(A,a,i,v,t)}catch(e){return A.load(a,i)!==v?"not-equal":"timed-out"}};
@@ -73,7 +73,7 @@
   */ function abort(what) {
    Module["onAbort"]?.(what);
    what = `Aborted(${what})`;
-@@ -825,6 +829,100 @@
+@@ -825,6 +829,103 @@
      wasmExports = applySignatureConversions(wasmExports);
      registerTLSInit(wasmExports["_emscripten_tls_init"]);
      assignWasmExports(wasmExports);
@@ -91,7 +91,7 @@
 +      var yieldMacro = function () { return new Promise(function (r) { pend.push(r); chan.port2.postMessage(0); }); };
 +      var wait = async function (addr, val, ms) {
 +        addr = Number(addr);
-+        if (addr & 3) return -28;
++        if (addr & 3) { var m0 = save(); await 0; restore(m0); return -28; }
 +        var me = save();
 +        reg.set(me.ptr, me);
 +        if (performance.now() - lastYield > 6) {
@@ -122,12 +122,15 @@
 +        restore(me);
 +        return r;
 +      };
++      var rq = [], rport = new MessageChannel(), rbusy = false;
++      rport.port1.onmessage = function () { var w = rq.shift(); if (w) w.res(0); if (rq.length) rport.port2.postMessage(0); else rbusy = false; };
 +      var wake = function (addr, count) {
 +        addr = Number(addr);
 +        var l = waiters.get(addr), n = 0;
 +        if (!l) return 0;
 +        if (count < 0) count = 2147483647;
-+        while (l.length && n < count) { var w = l.shift(); clearTimeout(w.timer); w.res(0); n++; }
++        while (l.length && n < count) { var w = l.shift(); clearTimeout(w.timer); rq.push(w); n++; }
++        if (n && !rbusy) { rbusy = true; rport.port2.postMessage(0); }
 +        stats.wakes += n;
 +        return n;
 +      };
@@ -174,7 +177,7 @@
      // We now have the Wasm module loaded up, keep a reference to the compiled module so we can post it to the workers.
      wasmModule = module;
      return wasmExports;
-@@ -1000,12 +1098,12 @@
+@@ -1000,12 +1101,12 @@
    }
  };
  var UTF8Decoder = globalThis.TextDecoder && new TextDecoder;
@@ -193,7 +196,7 @@
     */ var findStringEnd = (heapOrArray, idx, maxBytesToRead, ignoreNul) => {
    var maxIdx = idx + maxBytesToRead;
    if (ignoreNul) return maxIdx;
-@@ -1024,15 +1122,15 @@
+@@ -1024,15 +1125,15 @@
      err(text);
    }
  };
@@ -218,7 +221,7 @@
     */ var UTF8ArrayToString = (heapOrArray, idx = 0, maxBytesToRead, ignoreNul) => {
    var endPtr = findStringEnd(heapOrArray, idx, maxBytesToRead, ignoreNul);
    // When using conditional TextDecoder, skip it for short strings as the overhead of the native call is not worth it.
-@@ -1646,18 +1744,18 @@
+@@ -1646,18 +1747,18 @@
    if (canWrite) mode |= 146;
    return mode;
  };
@@ -249,7 +252,7 @@
     */ var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => {
    assert(typeof ptr === "number", `UTF8ToString expects a number (got ${typeof ptr})`);
    return ptr ? UTF8ArrayToString((growMemViews(), HEAPU8), ptr, maxBytesToRead, ignoreNul) : "";
-@@ -4108,7 +4206,7 @@
+@@ -4108,7 +4209,7 @@
    _proc_exit(status);
  };
  var _exit = exitJS;
@@ -258,7 +261,7 @@
  function ptrToString(ptr) {
    assert(typeof ptr === "number", `ptrToString expects a number, got ${typeof ptr}`);
    // Convert to 64-bit unsigned value.  We need to use BigInt here since
-@@ -4127,7 +4225,7 @@
+@@ -4127,7 +4228,7 @@
      }
    },
    initMainThread() {
@@ -267,7 +270,7 @@
      // Start loading up the Worker pool, if requested.
      while (pthreadPoolSize--) {
        PThread.allocateUnusedWorker();
-@@ -4428,137 +4526,11 @@
+@@ -4428,137 +4529,11 @@
    if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(2, 0, 1, pthread_ptr, attr, startRoutine, arg);
    return ___pthread_create_js(pthread_ptr, attr, startRoutine, arg);
  }
@@ -409,7 +412,7 @@
  }
  var SOCKFS = {
    websocketArgs: {},
-@@ -6547,25 +6519,7 @@
+@@ -6547,25 +6522,7 @@
    });
  };
  function __emscripten_notify_mailbox_postmessage(targetThread, currThreadId) {
@@ -436,7 +439,7 @@
  }
  var GLctx;
  var webgl_enable_ANGLE_instanced_arrays = ctx => {
-@@ -8298,9 +8252,9 @@
+@@ -8298,9 +8255,9 @@
    }
    return 0;
  }
@@ -449,7 +452,7 @@
     */ var setMainLoop = (iterFunc, fps, simulateInfiniteLoop, arg, noSetTiming) => {
    assert(!MainLoop.func, "emscripten_set_main_loop: there can only be one main loop function at once");
    MainLoop.func = iterFunc;
-@@ -9796,7 +9750,7 @@
+@@ -9796,7 +9753,7 @@
    (growMemViews(), HEAPU32)[(((ptr) + (4)) / 4)] = (num - lower) / 4294967296;
    var deserialized = (num >= 0) ? readI53FromU64(ptr) : readI53FromI64(ptr);
    var offset = ((ptr) / 4);
@@ -458,7 +461,7 @@
    HEAPU32)[offset])}, hi=${ptrToString((growMemViews(), HEAPU32)[offset + 1])}, which deserializes back to ${deserialized} instead!`);
  };
  var webglGetExtensions = () => {
-@@ -12758,10 +12712,10 @@
+@@ -12758,10 +12715,10 @@
    }
    return convert(rtn);
  };
@@ -473,3 +476,24 @@
     */ function setValue(ptr, value, type = "i8") {
    if (type.endsWith("*")) type = "*";
    switch (type) {
+@@ -13375,6 +13332,20 @@
+       while (args.length < 5) args.push(0n);
+       return Module["_cotl_js_jni"](slot, ...args.map(BigInt));
+     },
++    ints: values => {
++      const n = values.length;
++      const array = Module["_cotl_js_jni"](179, BigInt(n), 0n, 0n, 0n, 0n);
++      if (n && array) {
++        const pointer = Module["_cotl_js_alloc"](BigInt(n * 4));
++        try {
++          for (let i = 0; i < n; i++) (growMemViews(), HEAP32)[Number(pointer) / 4 + i] = values[i] | 0;
++          Module["_cotl_js_jni"](211, array, 0n, BigInt(n), pointer, 0n);
++        } finally {
++          Module["_cotl_js_free"](pointer);
++        }
++      }
++      return array;
++    },
+     array: (items, component = "java/lang/Object") => {
+       const pointer = items.length ? Module["_cotl_js_alloc"](BigInt(items.length * 8)) : 0n;
+       try {

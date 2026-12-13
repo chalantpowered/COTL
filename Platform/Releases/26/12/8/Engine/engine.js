@@ -843,7 +843,7 @@ async function createWasm() {
       var yieldMacro = function () { return new Promise(function (r) { pend.push(r); chan.port2.postMessage(0); }); };
       var wait = async function (addr, val, ms) {
         addr = Number(addr);
-        if (addr & 3) return -28;
+        if (addr & 3) { var m0 = save(); await 0; restore(m0); return -28; }
         var me = save();
         reg.set(me.ptr, me);
         if (performance.now() - lastYield > 6) {
@@ -868,12 +868,15 @@ async function createWasm() {
         restore(me);
         return r;
       };
+      var rq = [], rport = new MessageChannel(), rbusy = false;
+      rport.port1.onmessage = function () { var w = rq.shift(); if (w) w.res(0); if (rq.length) rport.port2.postMessage(0); else rbusy = false; };
       var wake = function (addr, count) {
         addr = Number(addr);
         var l = waiters.get(addr), n = 0;
         if (!l) return 0;
         if (count < 0) count = 2147483647;
-        while (l.length && n < count) { var w = l.shift(); clearTimeout(w.timer); w.res(0); n++; }
+        while (l.length && n < count) { var w = l.shift(); clearTimeout(w.timer); rq.push(w); n++; }
+        if (n && !rbusy) { rbusy = true; rport.port2.postMessage(0); }
         stats.wakes += n;
         return n;
       };
@@ -13314,6 +13317,20 @@ function InstallBrowserJava(script) {
       if (args.length > 5) throw Error("JNI adapter arity limit");
       while (args.length < 5) args.push(0n);
       return Module["_cotl_js_jni"](slot, ...args.map(BigInt));
+    },
+    ints: values => {
+      const n = values.length;
+      const array = Module["_cotl_js_jni"](179, BigInt(n), 0n, 0n, 0n, 0n);
+      if (n && array) {
+        const pointer = Module["_cotl_js_alloc"](BigInt(n * 4));
+        try {
+          for (let i = 0; i < n; i++) (growMemViews(), HEAP32)[Number(pointer) / 4 + i] = values[i] | 0;
+          Module["_cotl_js_jni"](211, array, 0n, BigInt(n), pointer, 0n);
+        } finally {
+          Module["_cotl_js_free"](pointer);
+        }
+      }
+      return array;
     },
     array: (items, component = "java/lang/Object") => {
       const pointer = items.length ? Module["_cotl_js_alloc"](BigInt(items.length * 8)) : 0n;
