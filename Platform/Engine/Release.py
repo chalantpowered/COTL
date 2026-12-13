@@ -22,7 +22,7 @@ w = open(S + "Work/engine.patched.wasm", "rb").read()
 n = 16777216
 parts = [w[i:i + n] for i in range(0, len(w), n)]
 for i, p in enumerate(parts):
-    open(REL + "Engine/engine.wasm%02d" % i, "wb").write(p)
+    open(REL + "Engine/core.wasm%02d" % i, "wb").write(p)
 
 for f in ("libmain.so", "libunity.so", "libil2cpp.so", "jni-types.txt", "android-api-28.tsv", "browser-java.js"):
     d = open(S + "CotlOnly/files/" + f, "rb").read()

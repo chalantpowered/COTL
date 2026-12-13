@@ -106,7 +106,7 @@ export default async function (Options) {
 
   (0, eval)(__PAGE__);
   const Module = window.Module;
-  const Wasm = await Release.Join("Engine/engine.wasm", "application/wasm");
+  const Wasm = await Release.Join("Engine/core.wasm", "application/wasm");
   Module.instantiateWasm = function (Imports, Done) {
     WebAssembly.instantiateStreaming(new Response(Wasm, { headers: { "Content-Type": "application/wasm" } }), Imports).then(function (Result) {
       Done(Result.instance, Result.module);
