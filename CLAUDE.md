@@ -13,7 +13,7 @@ Single-file offline launcher for a Cult of the Lamb static build, run with Massi
 
 ## Releases
 
-Version 26.12.5 lives in `Platform/Releases/26/12/5/`.
+Version 26.12.6 lives in `Platform/Releases/26/12/6/`.
 
 ## Shipping
 
@@ -41,3 +41,7 @@ The private signing key is never committed.
 - The launcher resolves `main` to its commit through the GitHub API, then reads every file at that commit from the mirrors (Fastly first), so cached copies of `main` cannot serve an old version. If the lookup fails it falls back to `main`.
 - After each push run `node Platform/Zero/Purge.js` to clear jsDelivr's copies of `Latest.json` and `Launcher.html`.
 - `Launcher.html` at the repo root is the built launcher, rewritten by `Bundle.js`; Chalant Zero pulls it.
+
+## Log viewer
+
+Press the backtick key, or tap the corner text three times, to open a live view of every engine line with timestamps, heap size and thread counters. `Copy log` puts the last 3000 lines on the clipboard. Add `#log` to the address to open it at start.

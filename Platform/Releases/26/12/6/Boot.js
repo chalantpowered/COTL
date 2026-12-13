@@ -155,7 +155,70 @@ export default async function (Options) {
       return new Uint8Array(await Blob.arrayBuffer());
     }
   };
+  // Log viewer: backtick, or three taps on the corner text. Shows every engine line.
+  const Times = [];
+  const Born = performance.now();
+  const Watch = (function () {
+    const Lines = [];
+    const Panel = document.createElement("div");
+    Panel.style.cssText = "position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:rgba(0,0,0,.94);color:#cfd3d8;font:12px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
+    const Head = document.createElement("div");
+    Head.style.cssText = "padding:8px 12px;border-bottom:1px solid #222;display:flex;gap:10px;align-items:center;flex-wrap:wrap";
+    const Info = document.createElement("span");
+    Info.style.cssText = "flex:1;min-width:240px;color:#8a8f98";
+    const Body = document.createElement("pre");
+    Body.style.cssText = "flex:1;margin:0;padding:8px 12px;overflow:auto;white-space:pre-wrap;word-break:break-all";
+    const Button = function (Text, Work) {
+      const Item = document.createElement("button");
+      Item.textContent = Text;
+      Item.style.cssText = "font:inherit;color:#e8eaed;background:#151515;border:1px solid #2a2a2a;border-radius:6px;padding:3px 10px;cursor:pointer";
+      Item.addEventListener("click", Work);
+      Head.appendChild(Item);
+      return Item;
+    };
+    let Open = false;
+    let Frozen = false;
+    const Stamp = function (Time) { return ((Time - Born) / 1000).toFixed(1).padStart(7, " ") + "s  "; };
+    const Text = function (Last) { return Lines.slice(-Last).join("\n"); };
+    const Refresh = function () {
+      if (!Open || Frozen) return;
+      const Stat = window.Module && window.Module.coroStats ? window.Module.coroStats : {};
+      const Heap = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + " MB heap" : "heap n/a";
+      Info.textContent = "t=" + ((performance.now() - Born) / 1000).toFixed(0) + "s  " + Heap + "  lines=" + Lines.length + "  threads=" + (Stat.spawned || 0) + "/" + (Stat.done || 0) + " done  waits=" + (Stat.waits || 0) + "  block reads=" + (window.__CotlBoot ? window.__CotlBoot.Stats.Sync + " sync" : "0");
+      const Stick = Body.scrollTop + Body.clientHeight >= Body.scrollHeight - 40;
+      Body.textContent = Text(400);
+      if (Stick) Body.scrollTop = Body.scrollHeight;
+    };
+    Button("Copy log", function () {
+      const All = Info.textContent + "\n" + Text(3000);
+      if (navigator.clipboard) navigator.clipboard.writeText(All).catch(function () {});
+    });
+    const Pause = Button("Pause", function () { Frozen = !Frozen; Pause.textContent = Frozen ? "Resume" : "Pause"; });
+    Button("Close", function () { Open = false; Panel.style.display = "none"; });
+    Head.insertBefore(Info, Head.firstChild);
+    Panel.append(Head, Body);
+    document.body.appendChild(Panel);
+    setInterval(Refresh, 500);
+    const Toggle = function () { Open = !Open; Panel.style.display = Open ? "flex" : "none"; Refresh(); };
+    window.addEventListener("keydown", function (Event) { if (Event.key === "`" || Event.code === "Backquote") { Event.preventDefault(); Toggle(); } }, true);
+    let Taps = [];
+    document.addEventListener("click", function (Event) {
+      const Corner = document.getElementById("Corner");
+      if (!Corner || !Corner.contains(Event.target)) return;
+      const Now = Date.now();
+      Taps = Taps.filter(function (Time) { return Now - Time < 900; }).concat(Now);
+      if (Taps.length >= 3) { Taps = []; Toggle(); }
+    }, true);
+    window.addEventListener("error", function (Event) { Lines.push(Stamp(performance.now()) + "ERROR " + Event.message); });
+    window.addEventListener("unhandledrejection", function (Event) { Lines.push(Stamp(performance.now()) + "REJECTED " + String(Event.reason && (Event.reason.stack || Event.reason))); });
+    if (/[#&?]log\b/.test(location.hash + location.search)) Toggle();
+    return { Add: function (Line) { Lines.push(Stamp(performance.now()) + Line); if (Lines.length > 6000) Lines.splice(0, 1000); } };
+  })();
   window.testLines = [];
+  window.testLines.push = function () {
+    for (const Line of arguments) Watch.Add(String(Line));
+    return Array.prototype.push.apply(this, arguments);
+  };
   window.testExit = null;
   window.testAbort = null;
   window.cotlVideo = { status: 0, play: function () { return false; }, stop: function () {} };

@@ -9,7 +9,7 @@ const Config = {
     Pace: 2500
   },
   Product: "COTL",
-  Shipped: "26.12.5",
+  Shipped: "26.12.6",
   Source: {
     Repo: "chalantpowered/COTL",
     Branch: "main",
