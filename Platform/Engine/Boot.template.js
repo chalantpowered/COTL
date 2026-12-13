@@ -179,7 +179,14 @@ export default async function (Options) {
     document.body.append(Tag);
   });
   await new Promise(function (Resolve, Reject) {
+    let Mark = "";
     const Timer = setInterval(function () {
+      const Stat = window.Module && window.Module.coroStats ? window.Module.coroStats : {};
+      const Now = String(window.testLines.length) + ":" + Stat.waits + ":" + Stat.wakes + ":" + Stat.spawned + ":" + Stat.done + ":" + document.title;
+      if (Now !== Mark) {
+        Mark = Now;
+        Options.Report({ Phase: "Start", Fraction: 1 });
+      }
       if (window.testAbort) {
         clearInterval(Timer);
         Reject(new Error(String(window.testAbort)));

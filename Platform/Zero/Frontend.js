@@ -66,8 +66,12 @@ const Frontend = (function () {
       Errors.Record(Code, Detail, Version || Config.Shipped);
     };
 
+    let Tick = Date.now();
     const Draw = function () {
       const Now = Date.now();
+      // A page that was too busy to run timers has not stopped; do not count that time against it.
+      if (Now - Tick > 1000) Alive += Now - Tick - 50;
+      Tick = Now;
       if (!Failed && !Opened && Now - Alive > Config.Net.Watchdog) {
         Abort("E13", "no progress for " + Config.Net.Watchdog + " ms");
         return;
