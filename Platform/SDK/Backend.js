@@ -311,7 +311,7 @@ Test("manifests with unsafe or inconsistent entries are rejected", function () {
   const Config = Settings(Good.Key);
   const Entry = { Name: "A.bin", Path: "Platform/Releases/26/12/1/A.bin", Size: 1, Sha256: "a".repeat(64) };
   const Make = function (Change) {
-    return Object.assign({ Product: "Cotl", Version: "26.12.1", Files: [Entry], Groups: {} }, Change);
+    return Object.assign({ Product: "COTL", Version: "26.12.1", Files: [Entry], Groups: {} }, Change);
   };
   Assert.doesNotThrow(function () { Backend.Vet(Make({}), Config); });
   Assert.throws(function () { Backend.Vet(Make({ Product: "Sup" }), Config); });

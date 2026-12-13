@@ -8,7 +8,7 @@ const Config = {
     Dissolve: 700,
     Pace: 2500
   },
-  Product: "Cotl",
+  Product: "COTL",
   Shipped: "26.12.1",
   Source: {
     Repo: "chalantpowered/COTL",
