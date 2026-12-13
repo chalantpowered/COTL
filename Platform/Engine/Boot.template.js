@@ -94,7 +94,9 @@ export default async function (Options) {
     File: async function (Name) {
       const Short = String(Name).split("/").pop();
       if (!Names[Short]) throw new Error("Unknown file " + Name);
-      return new Uint8Array(await (await Release.Open("Files/" + Short)).arrayBuffer());
+      const Path = "Files/" + Short;
+      const Blob = Release.Has(Path) ? await Release.Open(Path) : await Release.Join(Path + ".tar", "application/octet-stream");
+      return new Uint8Array(await Blob.arrayBuffer());
     }
   };
   window.testLines = [];

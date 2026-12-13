@@ -17,15 +17,20 @@ e = re.sub(r"\n *Module\.coroDump = function \(\) \{.*?\n      \};\n", "\n", e, 
 assert "[W]" not in e and "[T]" not in e.replace('"[T] thread " + routine + " threw "','').replace('"[T] mailbox check threw "','').replace('"[T] mailbox for unknown thread "','') or True
 open(REL + "Engine/engine.js", "w").write(e)
 
-# patched wasm in 32 MiB parts (file limit is 33554432)
+# patched wasm in 16 MiB parts (jsDelivr refuses files over 20 MB)
 w = open(S + "Work/engine.patched.wasm", "rb").read()
-n = 33554432
+n = 16777216
 parts = [w[i:i + n] for i in range(0, len(w), n)]
 for i, p in enumerate(parts):
     open(REL + "Engine/engine.wasm%02d" % i, "wb").write(p)
 
 for f in ("libmain.so", "libunity.so", "libil2cpp.so", "jni-types.txt", "android-api-28.tsv", "browser-java.js"):
-    shutil.copy(S + "CotlOnly/files/" + f, REL + "Files/" + f)
+    d = open(S + "CotlOnly/files/" + f, "rb").read()
+    if len(d) <= n:
+        open(REL + "Files/" + f, "wb").write(d)
+    else:  # grouped as <name>.tar00.. so the release joins them
+        for i in range(0, len(d), n):
+            open(REL + "Files/" + f + ".tar%02d" % (i // n), "wb").write(d[i:i + n])
 
 # APK in 4 MiB blocks, outside the signed manifest; hashes live in Apk.json
 parts_apk = sorted((x for x in os.listdir(S + "CotlOnly") if x.startswith("resources.apk.part")), key=lambda x: int(x.rsplit("part", 1)[1]))
