@@ -34,6 +34,7 @@ const Frontend = (function () {
     let Version = "";
     let Updating = false;
     let Failed = null;
+    let Stage = "";
     let Seen = false;
     let Alive = Born;
     let Opened = false;
@@ -43,7 +44,7 @@ const Frontend = (function () {
     Motion.Tune(Cover, Config.Motion);
 
     const Words = function (Hard) {
-      Swap(Failed ? "Error " + Failed : Updating ? "(Updating)" : Version, Hard);
+      Swap(Failed ? "Error " + Failed : Stage ? Stage : Updating ? "(Updating)" : Version, Hard);
     };
 
     const Unveil = function () {
@@ -88,6 +89,10 @@ const Frontend = (function () {
       if (Event.Version && (Event.Version !== Version || Event.Updating !== Updating)) {
         Version = Event.Version;
         Updating = Boolean(Event.Updating);
+        if (Seen) Words();
+      }
+      if (typeof Event.Stage === "string" && Event.Stage !== Stage) {
+        Stage = Event.Stage;
         if (Seen) Words();
       }
       Meter.Real(Event.Fraction);

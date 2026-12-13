@@ -37,6 +37,7 @@ const Sha = (function () {
 })();
 
 export default async function (Options) {
+  const Marks = { Begin: performance.now() };
   const Release = Options.Release;
   const Settings = Options.Config;
   const Missing = [];
@@ -134,6 +135,8 @@ export default async function (Options) {
     }
   };
   await Promise.all([Lane(), Lane(), Lane(), Lane()]);
+  Marks.Warmed = performance.now();
+  Options.Report({ Phase: "Start", Fraction: 0.97, Stage: "Preparing engine" });
   const Names = { "libmain.so": 1, "libunity.so": 1, "libil2cpp.so": 1, "jni-types.txt": 1, "android-api-28.tsv": 1, "browser-java.js": 1 };
   window.__CotlBoot = {
     Block: Apk.Block,
@@ -141,6 +144,7 @@ export default async function (Options) {
     ApkSync: Fetch,
     ApkAsync: Ahead,
     Stats: Stats,
+    Marks: Marks,
     Pre: Pre,
     Head: Head,
     File: async function (Name) {
@@ -159,8 +163,10 @@ export default async function (Options) {
   (0, eval)(__PAGE__);
   const Module = window.Module;
   const Wasm = await Release.Join("Engine/core.wasm", "application/wasm");
+  Marks.Joined = performance.now();
   Module.instantiateWasm = function (Imports, Done) {
     WebAssembly.instantiateStreaming(new Response(Wasm, { headers: { "Content-Type": "application/wasm" } }), Imports).then(function (Result) {
+      Marks.Compiled = performance.now();
       Done(Result.instance, Result.module);
     }, function (Failure) {
       window.testAbort = "Engine failed to compile: " + Failure;
@@ -170,7 +176,8 @@ export default async function (Options) {
   };
   const Text = await (await Release.Open("Engine/engine.js")).text();
   const Address = URL.createObjectURL(new Blob([Text], { type: "text/javascript" }));
-  Options.Report({ Phase: "Start", Fraction: 1 });
+  Options.Report({ Phase: "Start", Fraction: 0.98, Stage: "Starting engine" });
+  Marks.Engine = performance.now();
   await new Promise(function (Resolve, Reject) {
     const Tag = document.createElement("script");
     Tag.src = Address;
@@ -180,18 +187,24 @@ export default async function (Options) {
   });
   await new Promise(function (Resolve, Reject) {
     let Mark = "";
+    let Level = 0;
     const Timer = setInterval(function () {
       const Stat = window.Module && window.Module.coroStats ? window.Module.coroStats : {};
       const Now = String(window.testLines.length) + ":" + Stat.waits + ":" + Stat.wakes + ":" + Stat.spawned + ":" + Stat.done + ":" + document.title;
       if (Now !== Mark) {
         Mark = Now;
-        Options.Report({ Phase: "Start", Fraction: 1 });
+        const Lines = window.testLines.slice(-60).join("\n");
+        if (/Unity:/.test(Lines)) Level = 2; else if (/facade ready/.test(Lines) && Level < 1) Level = 1;
+        const Stage = Level === 2 ? "Loading game" : Level === 1 ? "Starting Unity" : "Starting engine";
+        Options.Report({ Phase: "Start", Fraction: Stage === "Loading game" ? 0.995 : Stage === "Starting Unity" ? 0.99 : 0.98, Stage: Stage });
       }
       if (window.testAbort) {
         clearInterval(Timer);
         Reject(new Error(String(window.testAbort)));
       } else if (/fps:\s*[1-9]/.test(document.title)) {
         clearInterval(Timer);
+        Marks.Opened = performance.now();
+        Options.Report({ Phase: "Start", Fraction: 1, Stage: "" });
         Options.Opened();
         Resolve();
       }
