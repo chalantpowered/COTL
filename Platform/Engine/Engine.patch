@@ -1,0 +1,475 @@
+--- /tmp/claude-0/s/815616507757/scratchpad/CotlOnly/engine.js	2026-12-13 02:40:55.364630021 +0000
++++ /tmp/claude-0/s/815616507757/scratchpad/Patched/engine.js	2026-12-13 03:43:28.066958559 +0000
+@@ -1,3 +1,7 @@
++(function(){var A=Atomics,w=A.wait,wa=A.waitAsync,n=A.notify;
++A.wait=function(a,i,v,t){console.log("[T] Atomics.wait idx="+i+" t="+t);try{return w.call(A,a,i,v,t)}catch(e){return A.load(a,i)!==v?"not-equal":"timed-out"}};
++A.waitAsync=function(a,i,v,t){try{return wa.call(A,a,i,v,t)}catch(e){return A.load(a,i)!==v?{async:false,value:"not-equal"}:{async:true,value:new Promise(function(){})}}};
++})();
+ /* Origin: https://truffled.lol/unityframe.html?g=x4BInczEooQNBYBE2wQCmISE8ATN10xDuQDP-UTJYtQWKghBcoEAA8ABa8xW. Mirrored with Maxify/26.12.1 under permission: Chalant, owner and operator of truffled.lol; Massive Monster permission for a COTL static build, 27 Jun 2025. */
+ // include: shell.js
+ // include: minimum_runtime_check.js
+@@ -265,9 +269,9 @@
+ }
+ // We used to include malloc/free by default in the past. Show a helpful error in
+ // builds with assertions.
+-/**
+- * Indicates whether filename is delivered via file protocol (as opposed to http/https)
+- * @noinline
++/**
++ * Indicates whether filename is delivered via file protocol (as opposed to http/https)
++ * @noinline
+  */ var isFileURI = filename => filename.startsWith("file://");
+ // include: runtime_common.js
+ // include: runtime_exceptions.js
+@@ -347,13 +351,13 @@
+   return name === "FS_createPath" || name === "FS_createDataFile" || name === "FS_createPreloadedFile" || name === "FS_preloadFile" || name === "FS_unlink" || name === "addRunDependency" || // The old FS has some functionality that WasmFS lacks.
+   name === "FS_createLazyFile" || name === "FS_createDevice" || name === "removeRunDependency";
+ }
+-/**
+- * Intercept access to a symbols in the global symbol.  This enables us to give
+- * informative warnings/errors when folks attempt to use symbols they did not
+- * include in their build, or no symbols that no longer exist.
+- *
+- * We don't define this in MODULARIZE mode since in that mode emscripten symbols
+- * are never placed in the global scope.
++/**
++ * Intercept access to a symbols in the global symbol.  This enables us to give
++ * informative warnings/errors when folks attempt to use symbols they did not
++ * include in their build, or no symbols that no longer exist.
++ *
++ * We don't define this in MODULARIZE mode since in that mode emscripten symbols
++ * are never placed in the global scope.
+  */ function hookGlobalSymbolAccess(sym, func) {
+   if (!Object.getOwnPropertyDescriptor(globalThis, sym)) {
+     Object.defineProperty(globalThis, sym, {
+@@ -411,8 +415,8 @@
+     });
+   }
+ }
+-/**
+- * Override `err`/`out`/`dbg` to report thread / worker information
++/**
++ * Override `err`/`out`/`dbg` to report thread / worker information
+  */ function initWorkerLogging() {
+   function getLogPrefix() {
+     let t = 0;
+@@ -661,7 +665,7 @@
+       // And in the pthreads case we definitely need to emit a maximum. So
+       // always emit one.
+       "maximum": 131072n,
+-      "shared": true,
++      "shared": false,
+       "address": "i64"
+     });
+   }
+@@ -711,8 +715,8 @@
+   // Begin ATPOSTRUNS hooks
+   callRuntimeCallbacks(onPostRuns);
+ }
+-/**
+- * @param {string|number=} what
++/**
++ * @param {string|number=} what
+  */ function abort(what) {
+   Module["onAbort"]?.(what);
+   what = `Aborted(${what})`;
+@@ -825,6 +829,100 @@
+     wasmExports = applySignatureConversions(wasmExports);
+     registerTLSInit(wasmExports["_emscripten_tls_init"]);
+     assignWasmExports(wasmExports);
++    (function () {
++      var E = wasmExports, TS = 376985n;
++      var GI = [0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12], GV = GI.map(function (i) { return E["__g" + i]; });
++      var FRESH = { g: [16777216n, 0n, 0, 0n, 0, 0, 0, 0n, 0n, 141512n, 141496n], ptr: 0 };
++      var waiters = new Map(), stats = { waits: 0, wakes: 0, spawned: 0, done: 0 };
++      Module.coroStats = stats;
++      var reg = new Map();
++      var save = function () { var g = new Array(GV.length); for (var i = 0; i < GV.length; i++) g[i] = GV[i].value; return { g: g, ptr: Number(g[3]) }; };
++      var restore = function (c) { for (var i = 0; i < GV.length; i++) GV[i].value = c.g[i]; };
++      var lastYield = performance.now(), chan = new MessageChannel(), pend = [];
++      chan.port1.onmessage = function () { var r = pend.shift(); if (r) r(); };
++      var yieldMacro = function () { return new Promise(function (r) { pend.push(r); chan.port2.postMessage(0); }); };
++      var wait = async function (addr, val, ms) {
++        addr = Number(addr);
++        if (addr & 3) return -28;
++        var me = save();
++        reg.set(me.ptr, me);
++        if (performance.now() - lastYield > 6) {
++          stats.yields = (stats.yields | 0) + 1;
++          await yieldMacro();
++          lastYield = performance.now();
++        }
++        growMemViews();
++        if (HEAP32[addr >> 2] !== (val | 0)) { restore(me); return -6; }
++        stats.waits++;
++        var key = me.ptr + ":" + addr, rec = (stats.by || (stats.by = {}))[key] || (stats.by[key] = { n: 0, ms: ms, val: val });
++        rec.n++;
++        if (rec.n === 1 || rec.n === 60) {
++          var st = new Error().stack.split("\n").slice(2, 16).map(function (l) { return l.replace(/\(wasm:[^)]*\)/, "").replace("at ", "").trim(); }).join(" < ");
++          console.log("[W] thread=" + me.ptr + " addr=" + addr + " val=" + val + " ms=" + ms + " n=" + rec.n + " " + st);
++        }
++        var r = await new Promise(function (res) {
++          var w = { res: res, timer: 0, ptr: me.ptr, ms: ms };
++          var l = waiters.get(addr);
++          if (!l) waiters.set(addr, l = []);
++          l.push(w);
++          if (ms >= 0 && isFinite(ms)) w.timer = setTimeout(function () {
++            var i = l.indexOf(w);
++            if (i >= 0) l.splice(i, 1);
++            res(-73);
++          }, ms);
++        });
++        restore(me);
++        return r;
++      };
++      var wake = function (addr, count) {
++        addr = Number(addr);
++        var l = waiters.get(addr), n = 0;
++        if (!l) return 0;
++        if (count < 0) count = 2147483647;
++        while (l.length && n < count) { var w = l.shift(); clearTimeout(w.timer); w.res(0); n++; }
++        stats.wakes += n;
++        return n;
++      };
++      var mk = function (bytes, imp) { return new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(bytes)), { env: imp }).exports; };
++      var W = mk([0,97,115,109,1,0,0,0, 1,8,1,96,3,126,127,124,1,127, 2,9,1,3,101,110,118,1,119,0,0, 3,2,1,0, 7,5,1,1,119,0,1, 10,12,1,10,0,32,0,32,1,32,2,16,0,11], { w: new WebAssembly.Suspending(wait) });
++      var K = mk([0,97,115,109,1,0,0,0, 1,7,1,96,2,126,127,1,127, 2,9,1,3,101,110,118,1,107,0,0, 3,2,1,0, 7,5,1,1,107,0,1, 10,10,1,8,0,32,0,32,1,16,0,11], { k: wake });
++      wasmTable.set(TS, W.w);
++      wasmTable.set(TS + 1n, K.k);
++      var check = WebAssembly.promising(E._emscripten_check_mailbox);
++      Module.coroDump = function () {
++        var o = [];
++        waiters.forEach(function (l, a) { l.forEach(function (w) { o.push(w.ptr + "@" + a + (isFinite(w.ms) ? "/" + (w.ms | 0) + "ms" : "")); }); });
++        return o.join(" ");
++      };
++      Module.coroMailbox = function (target) {
++        stats.mail = (stats.mail | 0) + 1;
++        setTimeout(function () {
++          var c = reg.get(target);
++          if (!c) { stats.mailLost = (stats.mailLost | 0) + 1; console.log("[T] mailbox for unknown thread " + target); return; }
++          restore(c);
++          console.log("[T] mailbox check for " + target);
++          check().then(function () { console.log("[T] mailbox check done " + target); }, function (e) { console.log("[T] mailbox check threw " + (e && e.stack || e)); });
++        }, 0);
++      };
++      Module.coroSpawn = function (routine, arg, ptr) {
++        stats.spawned++;
++        if (!reg.size) { var m = save(); reg.set(m.ptr, m); stats.mainPtr = m.ptr; }
++        setTimeout(async function () {
++          try {
++            restore(FRESH);
++            establishStackSpace(ptr);
++            __emscripten_thread_init(ptr, 0, 0, 1, 0, 0);
++            PThread.threadInitTLS();
++            reg.set(Number(ptr), save());
++            var entry = WebAssembly.promising(wasmTable.get(BigInt(routine)));
++            var res = await entry(arg);
++            stats.done++;
++            console.log("[T] thread " + routine + " finished");
++            __emscripten_thread_exit(res);
++          } catch (e) { console.log("[T] thread " + routine + " threw " + (e && e.stack || e)); }
++        }, 0);
++      };
++    })();
+     // We now have the Wasm module loaded up, keep a reference to the compiled module so we can post it to the workers.
+     wasmModule = module;
+     return wasmExports;
+@@ -1000,12 +1098,12 @@
+   }
+ };
+ var UTF8Decoder = globalThis.TextDecoder && new TextDecoder;
+-/**
+-   * heapOrArray is either a regular array, or a JavaScript typed array view.
+-   * @param {number} idx
+-   * @param {number=} maxBytesToRead
+-   * @param {boolean=} ignoreNul
+-   * @return {number}
++/**
++   * heapOrArray is either a regular array, or a JavaScript typed array view.
++   * @param {number} idx
++   * @param {number=} maxBytesToRead
++   * @param {boolean=} ignoreNul
++   * @return {number}
+    */ var findStringEnd = (heapOrArray, idx, maxBytesToRead, ignoreNul) => {
+   var maxIdx = idx + maxBytesToRead;
+   if (ignoreNul) return maxIdx;
+@@ -1024,15 +1122,15 @@
+     err(text);
+   }
+ };
+-/**
+-   * Given a pointer 'idx' to a null-terminated UTF8-encoded string in the given
+-   * array that contains uint8 values, returns a copy of that string as a
+-   * Javascript String object.
+-   * heapOrArray is either a regular array, or a JavaScript typed array view.
+-   * @param {number=} idx
+-   * @param {number=} maxBytesToRead
+-   * @param {boolean=} ignoreNul - If true, the function will not stop on a NUL character.
+-   * @return {string}
++/**
++   * Given a pointer 'idx' to a null-terminated UTF8-encoded string in the given
++   * array that contains uint8 values, returns a copy of that string as a
++   * Javascript String object.
++   * heapOrArray is either a regular array, or a JavaScript typed array view.
++   * @param {number=} idx
++   * @param {number=} maxBytesToRead
++   * @param {boolean=} ignoreNul - If true, the function will not stop on a NUL character.
++   * @return {string}
+    */ var UTF8ArrayToString = (heapOrArray, idx = 0, maxBytesToRead, ignoreNul) => {
+   var endPtr = findStringEnd(heapOrArray, idx, maxBytesToRead, ignoreNul);
+   // When using conditional TextDecoder, skip it for short strings as the overhead of the native call is not worth it.
+@@ -1646,18 +1744,18 @@
+   if (canWrite) mode |= 146;
+   return mode;
+ };
+-/**
+-   * Given a pointer 'ptr' to a null-terminated UTF8-encoded string in the
+-   * emscripten HEAP, returns a copy of that string as a Javascript String object.
+-   *
+-   * @param {number} ptr
+-   * @param {number=} maxBytesToRead - An optional length that specifies the
+-   *   maximum number of bytes to read. You can omit this parameter to scan the
+-   *   string until the first 0 byte. If maxBytesToRead is passed, and the string
+-   *   at [ptr, ptr+maxBytesToReadr[ contains a null byte in the middle, then the
+-   *   string will cut short at that byte index.
+-   * @param {boolean=} ignoreNul - If true, the function will not stop on a NUL character.
+-   * @return {string}
++/**
++   * Given a pointer 'ptr' to a null-terminated UTF8-encoded string in the
++   * emscripten HEAP, returns a copy of that string as a Javascript String object.
++   *
++   * @param {number} ptr
++   * @param {number=} maxBytesToRead - An optional length that specifies the
++   *   maximum number of bytes to read. You can omit this parameter to scan the
++   *   string until the first 0 byte. If maxBytesToRead is passed, and the string
++   *   at [ptr, ptr+maxBytesToReadr[ contains a null byte in the middle, then the
++   *   string will cut short at that byte index.
++   * @param {boolean=} ignoreNul - If true, the function will not stop on a NUL character.
++   * @return {string}
+    */ var UTF8ToString = (ptr, maxBytesToRead, ignoreNul) => {
+   assert(typeof ptr === "number", `UTF8ToString expects a number (got ${typeof ptr})`);
+   return ptr ? UTF8ArrayToString((growMemViews(), HEAPU8), ptr, maxBytesToRead, ignoreNul) : "";
+@@ -4108,7 +4206,7 @@
+   _proc_exit(status);
+ };
+ var _exit = exitJS;
+-var waitAsyncPolyfilled = (!Atomics.waitAsync || (globalThis.navigator?.userAgent && Number((navigator.userAgent.match(/Chrom(e|ium)\/([0-9]+)\./) || [])[2]) < 91));
++var waitAsyncPolyfilled = true;
+ function ptrToString(ptr) {
+   assert(typeof ptr === "number", `ptrToString expects a number, got ${typeof ptr}`);
+   // Convert to 64-bit unsigned value.  We need to use BigInt here since
+@@ -4127,7 +4225,7 @@
+     }
+   },
+   initMainThread() {
+-    var pthreadPoolSize = 8;
++    var pthreadPoolSize = 0;
+     // Start loading up the Worker pool, if requested.
+     while (pthreadPoolSize--) {
+       PThread.allocateUnusedWorker();
+@@ -4428,137 +4526,11 @@
+   if (ENVIRONMENT_IS_PTHREAD) return proxyToMainThread(2, 0, 1, pthread_ptr, attr, startRoutine, arg);
+   return ___pthread_create_js(pthread_ptr, attr, startRoutine, arg);
+ }
+-var _emscripten_has_threading_support = () => !!globalThis.SharedArrayBuffer;
++var _emscripten_has_threading_support = () => false;
+ function ___pthread_create_js(pthread_ptr, attr, startRoutine, arg) {
+-  pthread_ptr = bigintToI53Checked(pthread_ptr);
+-  attr = bigintToI53Checked(attr);
+-  startRoutine = bigintToI53Checked(startRoutine);
+-  arg = bigintToI53Checked(arg);
+-  if (!_emscripten_has_threading_support()) {
+-    dbg("pthread_create: environment does not support SharedArrayBuffer, pthreads are not available");
+-    return 6;
+-  }
+-  // List of JS objects that will transfer ownership to the Worker hosting the thread
+-  var transferList = [];
+-  var error = 0;
+-  // Deduce which WebGL canvases (HTMLCanvasElements or OffscreenCanvases) should be passed over to the
+-  // Worker that hosts the spawned pthread.
+-  // Comma-delimited list of CSS selectors that must identify canvases by IDs: "#canvas1, #canvas2, ..."
+-  var transferredCanvasNames = attr ? Number((growMemViews(), HEAPU64)[(((attr) + (80)) / 8)]) : 0;
+-  // Proxied canvases string pointer -1/MAX_PTR is used as a special token to
+-  // fetch whatever canvases were passed to build in
+-  // -sOFFSCREENCANVASES_TO_PTHREAD= command line.
+-  if (transferredCanvasNames == 0x10000000000000000) {
+-    transferredCanvasNames = "#canvas";
+-  } else {
+-    transferredCanvasNames = UTF8ToString(transferredCanvasNames).trim();
+-  }
+-  transferredCanvasNames = transferredCanvasNames ? transferredCanvasNames.split(",") : [];
+-  var offscreenCanvases = {};
+-  // Dictionary of OffscreenCanvas objects we'll transfer to the created thread to own
+-  var moduleCanvasId = Module["canvas"]?.id ?? "";
+-  // Note that transferredCanvasNames might be null (so we cannot do a for-of loop).
+-  for (var name of transferredCanvasNames) {
+-    name = name.trim();
+-    var offscreenCanvasInfo;
+-    try {
+-      if (name == "#canvas") {
+-        if (!Module["canvas"]) {
+-          err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread!`);
+-          error = 28;
+-          break;
+-        }
+-        name = Module["canvas"].id;
+-      }
+-      assert(typeof GL === "object", "OFFSCREENCANVAS_SUPPORT assumes GL is in use (you can force-include it with '-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$GL')");
+-      if (GL.offscreenCanvases[name]) {
+-        offscreenCanvasInfo = GL.offscreenCanvases[name];
+-        GL.offscreenCanvases[name] = null;
+-        // This thread no longer owns this canvas.
+-        if (Module["canvas"] instanceof OffscreenCanvas && name === Module["canvas"].id) Module["canvas"] = null;
+-      } else if (!ENVIRONMENT_IS_PTHREAD) {
+-        var canvas = (Module["canvas"] && Module["canvas"].id === name) ? Module["canvas"] : document.querySelector(name);
+-        if (!canvas) {
+-          err(`pthread_create: could not find canvas with ID "${name}" to transfer to thread!`);
+-          error = 28;
+-          break;
+-        }
+-        if (canvas.controlTransferredOffscreen) {
+-          err(`pthread_create: cannot transfer canvas with ID "${name}" to thread, since the current thread does not have control over it!`);
+-          error = 63;
+-          // Operation not permitted, some other thread is accessing the canvas.
+-          break;
+-        }
+-        if (canvas.transferControlToOffscreen) {
+-          // Create a shared information block in heap so that we can control
+-          // the canvas size from any thread.
+-          if (!canvas.canvasSharedPtr) {
+-            canvas.canvasSharedPtr = _malloc(16);
+-            (growMemViews(), HEAP32)[((canvas.canvasSharedPtr) / 4)] = canvas.width;
+-            (growMemViews(), HEAP32)[(((canvas.canvasSharedPtr) + (4)) / 4)] = canvas.height;
+-            (growMemViews(), HEAPU64)[(((canvas.canvasSharedPtr) + (8)) / 8)] = 0n;
+-          }
+-          offscreenCanvasInfo = {
+-            offscreenCanvas: canvas.transferControlToOffscreen(),
+-            canvasSharedPtr: canvas.canvasSharedPtr,
+-            id: canvas.id
+-          };
+-          // After calling canvas.transferControlToOffscreen(), it is no
+-          // longer possible to access certain operations on the canvas, such
+-          // as resizing it or obtaining GL contexts via it.
+-          // Use this field to remember that we have permanently converted
+-          // this Canvas to be controlled via an OffscreenCanvas (there is no
+-          // way to undo this in the spec)
+-          canvas.controlTransferredOffscreen = true;
+-        } else {
+-          err(`pthread_create: cannot transfer control of canvas "${name}" to pthread, because current browser does not support OffscreenCanvas!`);
+-        }
+-      }
+-      if (offscreenCanvasInfo) {
+-        transferList.push(offscreenCanvasInfo.offscreenCanvas);
+-        offscreenCanvases[offscreenCanvasInfo.id] = offscreenCanvasInfo;
+-      }
+-    } catch (e) {
+-      err(`pthread_create: failed to transfer control of canvas "${name}" to OffscreenCanvas! Error: ${e}`);
+-      return 28;
+-    }
+-  }
+-  // Synchronously proxy the thread creation to main thread if possible. If we
+-  // need to transfer ownership of objects, then proxy asynchronously via
+-  // postMessage.
+-  if (ENVIRONMENT_IS_PTHREAD && (!transferList.length || error)) {
+-    return pthreadCreateProxied(pthread_ptr, attr, startRoutine, arg);
+-  }
+-  // If on the main thread, and accessing Canvas/OffscreenCanvas failed, abort
+-  // with the detected error.
+-  if (error) return error;
+-  // Register for each of the transferred canvases that the new thread now
+-  // owns the OffscreenCanvas.
+-  for (var canvas of Object.values(offscreenCanvases)) {
+-    // pthread ptr to the thread that owns this canvas.
+-    (growMemViews(), HEAPU64)[(((canvas.canvasSharedPtr) + (8)) / 8)] = BigInt(pthread_ptr);
+-  }
+-  var threadParams = {
+-    startRoutine,
+-    pthread_ptr,
+-    arg,
+-    moduleCanvasId,
+-    offscreenCanvases,
+-    transferList
+-  };
+-  if (ENVIRONMENT_IS_PTHREAD) {
+-    // The prepopulated pool of web workers that can host pthreads is stored
+-    // in the main JS thread. Therefore if a pthread is attempting to spawn a
+-    // new thread, the thread creation must be deferred to the main JS thread.
+-    threadParams.cmd = 5;
+-    postMessage(threadParams, transferList);
+-    // When we defer thread creation this way, we have no way to detect thread
+-    // creation synchronously today, so we have to assume success and return 0.
+-    return 0;
+-  }
+-  // We are the main thread, so we have the pthread warmup pool in this
+-  // thread and can fire off JS thread creation directly ourselves.
+-  return spawnThread(threadParams);
++  console.log("[T] spawn routine=" + startRoutine + " arg=" + arg + " ptr=" + pthread_ptr + " t=" + (performance.now()|0));
++  Module.coroSpawn(startRoutine, arg, Number(pthread_ptr));
++  return 0;
+ }
+ var SOCKFS = {
+   websocketArgs: {},
+@@ -6547,25 +6519,7 @@
+   });
+ };
+ function __emscripten_notify_mailbox_postmessage(targetThread, currThreadId) {
+-  targetThread = bigintToI53Checked(targetThread);
+-  currThreadId = bigintToI53Checked(currThreadId);
+-  if (targetThread == currThreadId) {
+-    setTimeout(checkMailbox);
+-  } else if (ENVIRONMENT_IS_PTHREAD) {
+-    postMessage({
+-      targetThread,
+-      cmd: 4
+-    });
+-  } else {
+-    var worker = PThread.pthreads[targetThread];
+-    if (!worker) {
+-      err(`Cannot send message to thread with ID ${targetThread}, unknown thread ID!`);
+-      return;
+-    }
+-    worker.postMessage({
+-      cmd: 4
+-    });
+-  }
++  Module.coroMailbox(bigintToI53Checked(targetThread));
+ }
+ var GLctx;
+ var webgl_enable_ANGLE_instanced_arrays = ctx => {
+@@ -8298,9 +8252,9 @@
+   }
+   return 0;
+ }
+-/**
+-   * @param {number=} arg
+-   * @param {boolean=} noSetTiming
++/**
++   * @param {number=} arg
++   * @param {boolean=} noSetTiming
+    */ var setMainLoop = (iterFunc, fps, simulateInfiniteLoop, arg, noSetTiming) => {
+   assert(!MainLoop.func, "emscripten_set_main_loop: there can only be one main loop function at once");
+   MainLoop.func = iterFunc;
+@@ -9796,7 +9750,7 @@
+   (growMemViews(), HEAPU32)[(((ptr) + (4)) / 4)] = (num - lower) / 4294967296;
+   var deserialized = (num >= 0) ? readI53FromU64(ptr) : readI53FromI64(ptr);
+   var offset = ((ptr) / 4);
+-  if (deserialized != num) warnOnce(`writeI53ToI64() out of range: serialized JS Number ${num} to Wasm heap as bytes lo=${ptrToString((growMemViews(), 
++  if (deserialized != num) warnOnce(`writeI53ToI64() out of range: serialized JS Number ${num} to Wasm heap as bytes lo=${ptrToString((growMemViews(), 
+   HEAPU32)[offset])}, hi=${ptrToString((growMemViews(), HEAPU32)[offset + 1])}, which deserializes back to ${deserialized} instead!`);
+ };
+ var webglGetExtensions = () => {
+@@ -12758,10 +12712,10 @@
+   }
+   return convert(rtn);
+ };
+-/**
+-   * @param {number} ptr
+-   * @param {number} value
+-   * @param {string} type
++/**
++   * @param {number} ptr
++   * @param {number} value
++   * @param {string} type
+    */ function setValue(ptr, value, type = "i8") {
+   if (type.endsWith("*")) type = "*";
+   switch (type) {
