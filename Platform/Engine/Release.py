@@ -1,7 +1,7 @@
 import hashlib, json, os, re, shutil, sys
 S = "/tmp/claude-0/s/815616507757/scratchpad/"
 R = "/home/user/cotl/"
-VER = "26/12/2"
+VER = "26/12/3"
 REL = R + "Platform/Releases/" + VER + "/"
 APK = R + "Platform/Apk/"
 for d in (REL + "Engine", REL + "Files", APK):
@@ -42,30 +42,52 @@ for i in range(0, len(apk), B):
     blk = apk[i:i + B]
     open(APK + "%05d.bin" % (i // B), "wb").write(blk)
     hashes.append(hashlib.sha256(blk).hexdigest())
-json.dump({"Folder": "Platform/Apk", "Block": B, "Size": len(apk), "Sha256": hashes}, open(REL + "Apk.json", "w"))
+# Heads.bin: the local zip header of every entry, so the guest's header probes need no download.
+import struct
+eocd = apk.rfind(b"PK\x05\x06")
+count, cdsize, cdoff = struct.unpack("<HII", apk[eocd + 10:eocd + 20])
+pos, spans = cdoff, []
+for _ in range(count):
+    nl, el, cl = struct.unpack("<HHH", apk[pos + 28:pos + 34])
+    ho, = struct.unpack("<I", apk[pos + 42:pos + 46])
+    lnl, lel = struct.unpack("<HH", apk[ho + 26:ho + 30])
+    spans.append((ho, 30 + lnl + lel + 32))
+    pos += 46 + nl + el + cl
+spans.sort()
+with open(REL + "Heads.bin", "wb") as hf:
+    for ho, ln in spans:
+        hf.write(struct.pack("<IH", ho, ln))
+        hf.write(apk[ho:ho + ln])
+json.dump({"Folder": "Platform/Apk", "Block": B, "Size": len(apk), "Warm": json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/Warm.json")), "Sha256": hashes}, open(REL + "Apk.json", "w"))
 
 # Boot.js: the page's own Module script with the APK reader and file loader swapped
 page = open(S + "ModuleScript.js").read()
 a = page.index("(()=>{\n        const chunkSize")
 b = page.index("const read=(stream")
 reader = '''(()=>{
-        const chunkSize=1048576,total=1334725083,per=__CotlBoot.Block/chunkSize,keep=24;
+        const chunkSize=1048576,total=1334725083,per=__CotlBoot.Block/chunkSize,keep=64,reach=6;
         const traffic=Module.cotlAssetTraffic={hits:0,misses:0,prefetched:0,prefetchHits:0,totalReadMs:0,maxReadMs:0};
-        const blocks=new Map();
-        let loading=-1;
+        const blocks=new Map(__CotlBoot.Pre);
+        const loading=new Set();
         const store=(i,u)=>{blocks.delete(i);blocks.set(i,u);while(blocks.size>keep)blocks.delete(blocks.keys().next().value)};
-        const ahead=i=>{if(i>=__CotlBoot.Blocks||blocks.has(i)||loading===i)return;loading=i;__CotlBoot.ApkAsync(i).then(u=>{if(!blocks.has(i)){store(i,u);traffic.prefetched++}}).catch(()=>{}).finally(()=>{if(loading===i)loading=-1})};
+        const ahead=i=>{if(i>=__CotlBoot.Blocks||blocks.has(i)||loading.has(i)||loading.size>=3)return;loading.add(i);__CotlBoot.ApkAsync(i).then(u=>{if(!blocks.has(i)){store(i,u);traffic.prefetched++}}).catch(()=>{}).finally(()=>{loading.delete(i)})};
         const chunk=index=>{
           const b=Math.floor(index/per);
           let u=blocks.get(b);
           if(u){traffic.hits++;blocks.delete(b);blocks.set(b,u)}
           else{traffic.misses++;const t=performance.now();u=__CotlBoot.ApkSync(b);const ms=performance.now()-t;traffic.totalReadMs+=ms;traffic.maxReadMs=Math.max(traffic.maxReadMs,ms);store(b,u)}
-          ahead(b+1);
+          for(let k=1;k<=reach;k++)ahead(b+k);
           const off=(index%per)*chunkSize;
           return u.subarray(off,Math.min(off+chunkSize,u.length));
         };
         '''
 page = page[:a] + reader + page[b:]
+_o = "while(copied<length){\n            const absolute=node.arcRemoteOffset+position+copied;"
+assert _o in page
+page = page.replace(_o, "if(length>0&&length<65536){const h=__CotlBoot.Head(node.arcRemoteOffset+position,length);if(h){buffer.set(h,offset);return length}}\n          "+_o, 1)
+if os.environ.get('TRACE'):
+    page = page.replace('const node=stream.node;\n          length=Math.max(0,Math.min(length,node.usedBytes-position));','const node=stream.node;\n          length=Math.max(0,Math.min(length,node.usedBytes-position));\n          (Module.cotlReads||(Module.cotlReads=[])).length<20000&&Module.cotlReads.push([node.arcRemoteOffset+position,length]);',1)
+    assert 'cotlReads' in page
 old = "const response=await fetch(file.url);\n        if(!response.ok)throw Error(response.status);\n        const bytes=new Uint8Array(await response.arrayBuffer());"
 assert old in page
 page = page.replace(old, "const bytes=await __CotlBoot.File(file.url);")

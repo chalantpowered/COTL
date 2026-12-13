@@ -52,13 +52,41 @@ export default async function (Options) {
   const Url = function (Path, Host) {
     return Host.Template.replace("{Repo}", function () { return Source.Repo; }).replace("{Ref}", function () { return Source.Branch; }).replace("{Path}", function () { return Path; });
   };
+  const Heads = new Uint8Array(await (await Release.Open("Heads.bin")).arrayBuffer());
+  const HeadAt = [];
+  for (let At = 0; At < Heads.length;) {
+    const View = new DataView(Heads.buffer, Heads.byteOffset + At, 6);
+    HeadAt.push([View.getUint32(0, true), View.getUint16(4, true), At + 6]);
+    At += 6 + View.getUint16(4, true);
+  }
+  const Head = function (Offset, Length) {
+    let Low = 0, High = HeadAt.length - 1;
+    while (Low <= High) {
+      const Mid = (Low + High) >> 1;
+      if (HeadAt[Mid][0] <= Offset) Low = Mid + 1; else High = Mid - 1;
+    }
+    const Row = HeadAt[High];
+    if (!Row || Offset < Row[0] || Offset + Length > Row[0] + Row[1]) return null;
+    return Heads.subarray(Row[2] + (Offset - Row[0]), Row[2] + (Offset - Row[0]) + Length);
+  };
+  const Stats = { Sync: 0, SyncMs: 0, Async: 0, Failed: 0 };
+  const Dead = new Set();
+  let Good = -1;
+  const Order = function () {
+    const Live = [];
+    const Down = [];
+    Source.Hosts.forEach(function (Host, At) { (Dead.has(At) ? Down : Live).push(At); });
+    if (Good >= 0 && Live.indexOf(Good) > 0) { Live.splice(Live.indexOf(Good), 1); Live.unshift(Good); }
+    return Live.concat(Down);
+  };
   const Fetch = function (Index) {
     const Path = Apk.Folder + "/" + String(Index).padStart(5, "0") + ".bin";
+    const Start = performance.now();
     let Last = null;
-    for (const Host of Source.Hosts) {
+    for (const At of Order()) {
       try {
         const Request = new XMLHttpRequest();
-        Request.open("GET", Url(Path, Host), false);
+        Request.open("GET", Url(Path, Source.Hosts[At]), false);
         Request.overrideMimeType("text/plain; charset=x-user-defined");
         Request.send(null);
         if (Request.status !== 200) throw new Error("HTTP " + Request.status);
@@ -66,31 +94,55 @@ export default async function (Options) {
         const Bytes = new Uint8Array(Text.length);
         for (let I = 0; I < Bytes.length; I++) Bytes[I] = Text.charCodeAt(I) & 255;
         if (Sha(Bytes) !== Apk.Sha256[Index]) throw new Error("hash mismatch");
+        Good = At;
+        Dead.delete(At);
+        Stats.Sync++;
+        Stats.SyncMs += performance.now() - Start;
         return Bytes;
       } catch (Failure) {
         Last = Failure;
+        Stats.Failed++;
+        if (!/^HTTP 4/.test(Failure.message)) Dead.add(At);
       }
     }
     throw new Error("APK block " + Index + " is not reachable or damaged: " + (Last && Last.message));
   };
   const Ahead = async function (Index) {
     const Path = Apk.Folder + "/" + String(Index).padStart(5, "0") + ".bin";
-    for (const Host of Source.Hosts) {
+    for (const At of Order()) {
       try {
-        const Response = await fetch(Url(Path, Host));
+        const Response = await fetch(Url(Path, Source.Hosts[At]));
         if (!Response.ok) continue;
         const Bytes = new Uint8Array(await Response.arrayBuffer());
-        if (Sha(Bytes) === Apk.Sha256[Index]) return Bytes;
-      } catch (Failure) {}
+        if (Sha(Bytes) === Apk.Sha256[Index]) { Good = At; Dead.delete(At); Stats.Async++; return Bytes; }
+      } catch (Failure) {
+        Dead.add(At);
+      }
     }
     throw new Error("prefetch failed");
   };
+  const Pre = new Map();
+  const Warm = Apk.Warm || [];
+  let Fetched = 0;
+  let Next = 0;
+  const Lane = async function () {
+    while (Next < Warm.length) {
+      const Index = Warm[Next++];
+      try { Pre.set(Index, await Ahead(Index)); } catch (Failure) {}
+      Fetched++;
+      Options.Report({ Phase: "Start", Fraction: 0.82 + 0.15 * (Fetched / Warm.length) });
+    }
+  };
+  await Promise.all([Lane(), Lane(), Lane(), Lane()]);
   const Names = { "libmain.so": 1, "libunity.so": 1, "libil2cpp.so": 1, "jni-types.txt": 1, "android-api-28.tsv": 1, "browser-java.js": 1 };
   window.__CotlBoot = {
     Block: Apk.Block,
     Blocks: Apk.Sha256.length,
     ApkSync: Fetch,
     ApkAsync: Ahead,
+    Stats: Stats,
+    Pre: Pre,
+    Head: Head,
     File: async function (Name) {
       const Short = String(Name).split("/").pop();
       if (!Names[Short]) throw new Error("Unknown file " + Name);
