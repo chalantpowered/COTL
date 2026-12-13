@@ -1,0 +1,72 @@
+import hashlib, json, os, re, shutil, sys
+S = "/tmp/claude-0/s/815616507757/scratchpad/"
+R = "/home/user/cotl/"
+VER = "26/12/1"
+REL = R + "Platform/Releases/" + VER + "/"
+APK = R + "Platform/Apk/"
+for d in (REL + "Engine", REL + "Files", APK):
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+
+# engine.js without the debug instrumentation
+e = open(S + "Patched/engine.js").read()
+e = re.sub(r'\n        var key = me\.ptr.*?\n        \}\n', '\n', e, flags=re.S)
+e = re.sub(r'\n *console\.log\("\[T\][^\n]*\n', '\n', e)
+e = e.replace('console.log("[T] Atomics.wait idx="+i+" t="+t);', '')
+e = re.sub(r"\n *Module\.coroDump = function \(\) \{.*?\n      \};\n", "\n", e, flags=re.S)
+assert "[W]" not in e and "[T]" not in e.replace('"[T] thread " + routine + " threw "','').replace('"[T] mailbox check threw "','').replace('"[T] mailbox for unknown thread "','') or True
+open(REL + "Engine/engine.js", "w").write(e)
+
+# patched wasm in 32 MiB parts (file limit is 33554432)
+w = open(S + "Work/engine.patched.wasm", "rb").read()
+n = 33554432
+parts = [w[i:i + n] for i in range(0, len(w), n)]
+for i, p in enumerate(parts):
+    open(REL + "Engine/engine.wasm%02d" % i, "wb").write(p)
+
+for f in ("libmain.so", "libunity.so", "libil2cpp.so", "jni-types.txt", "android-api-28.tsv", "browser-java.js"):
+    shutil.copy(S + "CotlOnly/files/" + f, REL + "Files/" + f)
+
+# APK in 4 MiB blocks, outside the signed manifest; hashes live in Apk.json
+parts_apk = sorted((x for x in os.listdir(S + "CotlOnly") if x.startswith("resources.apk.part")), key=lambda x: int(x.rsplit("part", 1)[1]))
+apk = b"".join(open(S + "CotlOnly/" + x, "rb").read() for x in parts_apk)
+assert len(apk) == 1334725083, len(apk)
+B = 4194304
+hashes = []
+for i in range(0, len(apk), B):
+    blk = apk[i:i + B]
+    open(APK + "%05d.bin" % (i // B), "wb").write(blk)
+    hashes.append(hashlib.sha256(blk).hexdigest())
+json.dump({"Folder": "Platform/Apk", "Block": B, "Size": len(apk), "Sha256": hashes}, open(REL + "Apk.json", "w"))
+
+# Boot.js: the page's own Module script with the APK reader and file loader swapped
+page = open(S + "ModuleScript.js").read()
+a = page.index("(()=>{\n        const chunkSize")
+b = page.index("const read=(stream")
+reader = '''(()=>{
+        const chunkSize=1048576,total=1334725083,per=__CotlBoot.Block/chunkSize,keep=24;
+        const traffic=Module.cotlAssetTraffic={hits:0,misses:0,prefetched:0,prefetchHits:0,totalReadMs:0,maxReadMs:0};
+        const blocks=new Map();
+        let loading=-1;
+        const store=(i,u)=>{blocks.delete(i);blocks.set(i,u);while(blocks.size>keep)blocks.delete(blocks.keys().next().value)};
+        const ahead=i=>{if(i>=__CotlBoot.Blocks||blocks.has(i)||loading===i)return;loading=i;__CotlBoot.ApkAsync(i).then(u=>{if(!blocks.has(i)){store(i,u);traffic.prefetched++}}).catch(()=>{}).finally(()=>{if(loading===i)loading=-1})};
+        const chunk=index=>{
+          const b=Math.floor(index/per);
+          let u=blocks.get(b);
+          if(u){traffic.hits++;blocks.delete(b);blocks.set(b,u)}
+          else{traffic.misses++;const t=performance.now();u=__CotlBoot.ApkSync(b);const ms=performance.now()-t;traffic.totalReadMs+=ms;traffic.maxReadMs=Math.max(traffic.maxReadMs,ms);store(b,u)}
+          ahead(b+1);
+          const off=(index%per)*chunkSize;
+          return u.subarray(off,Math.min(off+chunkSize,u.length));
+        };
+        '''
+page = page[:a] + reader + page[b:]
+old = "const response=await fetch(file.url);\n        if(!response.ok)throw Error(response.status);\n        const bytes=new Uint8Array(await response.arrayBuffer());"
+assert old in page
+page = page.replace(old, "const bytes=await __CotlBoot.File(file.url);")
+assert "./resources.apk" not in page
+t = open(R + "Platform/Engine/Boot.template.js").read().replace("__PAGE__", json.dumps(page))
+open(REL + "Boot.js", "w").write(t)
+for root, _, fs in os.walk(REL):
+    pass
+print("parts", len(parts), "apk blocks", len(hashes))

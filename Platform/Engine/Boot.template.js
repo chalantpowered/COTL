@@ -1,0 +1,139 @@
+const Sha = (function () {
+  const K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+  const W = new Uint32Array(64);
+  return function (Bytes) {
+    const Length = Bytes.length;
+    const Total = (Length + 9 + 63) & ~63;
+    const Tail = new Uint8Array(Total - (Length & ~63));
+    Tail.set(Bytes.subarray(Length & ~63));
+    Tail[Length & 63] = 0x80;
+    const View = new DataView(Tail.buffer);
+    View.setUint32(Tail.length - 8, Math.floor(Length / 0x20000000));
+    View.setUint32(Tail.length - 4, (Length << 3) >>> 0);
+    const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+    const Run = function (Data, Offset, End) {
+      const DV = new DataView(Data.buffer, Data.byteOffset);
+      for (; Offset < End; Offset += 64) {
+        for (let I = 0; I < 16; I++) W[I] = DV.getUint32(Offset + I * 4);
+        for (let I = 16; I < 64; I++) {
+          const A = W[I - 15], B = W[I - 2];
+          W[I] = (W[I - 16] + (((A >>> 7) | (A << 25)) ^ ((A >>> 18) | (A << 14)) ^ (A >>> 3)) + W[I - 7] + (((B >>> 17) | (B << 15)) ^ ((B >>> 19) | (B << 13)) ^ (B >>> 10))) | 0;
+        }
+        let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+        for (let I = 0; I < 64; I++) {
+          const T1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[I] + W[I]) | 0;
+          const T2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+          h = g; g = f; f = e; e = (d + T1) | 0; d = c; c = b; b = a; a = (T1 + T2) | 0;
+        }
+        H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+      }
+    };
+    Run(Bytes, 0, Length & ~63);
+    Run(Tail, 0, Tail.length);
+    let Hex = "";
+    for (let I = 0; I < 8; I++) Hex += H[I].toString(16).padStart(8, "0");
+    return Hex;
+  };
+})();
+
+export default async function (Options) {
+  const Release = Options.Release;
+  const Settings = Options.Config;
+  const Missing = [];
+  if (typeof WebAssembly.Suspending !== "function" || typeof WebAssembly.promising !== "function") Missing.push("WebAssembly JSPI");
+  if (!WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,5,3,1,4,1]))) Missing.push("WebAssembly memory64");
+  const Probe = document.createElement("canvas").getContext("webgl2");
+  if (!Probe) Missing.push("WebGL 2");
+  if (Missing.length) throw new Error("This browser is missing: " + Missing.join(", ") + ".");
+
+  Options.Report({ Phase: "Start", Fraction: 0.82 });
+  const Apk = JSON.parse(await (await Release.Open("Apk.json")).text());
+  const Source = Settings.Source;
+  const Url = function (Path, Host) {
+    return Host.Template.replace("{Repo}", function () { return Source.Repo; }).replace("{Ref}", function () { return Source.Branch; }).replace("{Path}", function () { return Path; });
+  };
+  const Fetch = function (Index) {
+    const Path = Apk.Folder + "/" + String(Index).padStart(5, "0") + ".bin";
+    let Last = null;
+    for (const Host of Source.Hosts) {
+      try {
+        const Request = new XMLHttpRequest();
+        Request.open("GET", Url(Path, Host), false);
+        Request.overrideMimeType("text/plain; charset=x-user-defined");
+        Request.send(null);
+        if (Request.status !== 200) throw new Error("HTTP " + Request.status);
+        const Text = Request.responseText;
+        const Bytes = new Uint8Array(Text.length);
+        for (let I = 0; I < Bytes.length; I++) Bytes[I] = Text.charCodeAt(I) & 255;
+        if (Sha(Bytes) !== Apk.Sha256[Index]) throw new Error("hash mismatch");
+        return Bytes;
+      } catch (Failure) {
+        Last = Failure;
+      }
+    }
+    throw new Error("APK block " + Index + " is not reachable or damaged: " + (Last && Last.message));
+  };
+  const Ahead = async function (Index) {
+    const Path = Apk.Folder + "/" + String(Index).padStart(5, "0") + ".bin";
+    for (const Host of Source.Hosts) {
+      try {
+        const Response = await fetch(Url(Path, Host));
+        if (!Response.ok) continue;
+        const Bytes = new Uint8Array(await Response.arrayBuffer());
+        if (Sha(Bytes) === Apk.Sha256[Index]) return Bytes;
+      } catch (Failure) {}
+    }
+    throw new Error("prefetch failed");
+  };
+  const Names = { "libmain.so": 1, "libunity.so": 1, "libil2cpp.so": 1, "jni-types.txt": 1, "android-api-28.tsv": 1, "browser-java.js": 1 };
+  window.__CotlBoot = {
+    Block: Apk.Block,
+    Blocks: Apk.Sha256.length,
+    ApkSync: Fetch,
+    ApkAsync: Ahead,
+    File: async function (Name) {
+      const Short = String(Name).split("/").pop();
+      if (!Names[Short]) throw new Error("Unknown file " + Name);
+      return new Uint8Array(await (await Release.Open("Files/" + Short)).arrayBuffer());
+    }
+  };
+  window.testLines = [];
+  window.testExit = null;
+  window.testAbort = null;
+  window.cotlVideo = { status: 0, play: function () { return false; }, stop: function () {} };
+
+  (0, eval)(__PAGE__);
+  const Module = window.Module;
+  const Wasm = await Release.Join("Engine/engine.wasm", "application/wasm");
+  Module.instantiateWasm = function (Imports, Done) {
+    WebAssembly.instantiateStreaming(new Response(Wasm, { headers: { "Content-Type": "application/wasm" } }), Imports).then(function (Result) {
+      Done(Result.instance, Result.module);
+    }, function (Failure) {
+      window.testAbort = "Engine failed to compile: " + Failure;
+      console.error(Failure);
+    });
+    return {};
+  };
+  const Text = await (await Release.Open("Engine/engine.js")).text();
+  const Address = URL.createObjectURL(new Blob([Text], { type: "text/javascript" }));
+  Options.Report({ Phase: "Start", Fraction: 1 });
+  await new Promise(function (Resolve, Reject) {
+    const Tag = document.createElement("script");
+    Tag.src = Address;
+    Tag.onload = Resolve;
+    Tag.onerror = function () { Reject(new Error("engine.js did not load")); };
+    document.body.append(Tag);
+  });
+  await new Promise(function (Resolve, Reject) {
+    const Timer = setInterval(function () {
+      if (window.testAbort) {
+        clearInterval(Timer);
+        Reject(new Error(String(window.testAbort)));
+      } else if (/fps:\s*[1-9]/.test(document.title)) {
+        clearInterval(Timer);
+        Options.Opened();
+        Resolve();
+      }
+    }, 250);
+  });
+}
