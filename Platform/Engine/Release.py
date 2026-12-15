@@ -1,7 +1,7 @@
 import hashlib, json, os, re, shutil, sys
 S = "/tmp/claude-0/s/815616507757/scratchpad/"
 R = "/home/user/cotl/"
-VER = "26/12/8"
+VER = "26/12/9"
 REL = R + "Platform/Releases/" + VER + "/"
 APK = R + "Platform/Apk/"
 for d in (REL + "Engine", REL + "Files", APK):
@@ -10,10 +10,11 @@ for d in (REL + "Engine", REL + "Files", APK):
 
 # engine.js without the debug instrumentation
 e = open(S + "Patched/engine.js").read()
-e = re.sub(r'\n        var key = me\.ptr.*?\n        \}\n', '\n', e, flags=re.S)
-e = re.sub(r'\n *console\.log\("\[T\][^\n]*\n', '\n', e)
-e = e.replace('console.log("[T] Atomics.wait idx="+i+" t="+t);', '')
-e = re.sub(r"\n *Module\.coroDump = function \(\) \{.*?\n      \};\n", "\n", e, flags=re.S)
+if not os.environ.get("DEBUGENGINE"):
+  e = re.sub(r'\n        var key = me\.ptr.*?\n        \}\n', '\n', e, flags=re.S)
+  e = re.sub(r'\n *console\.log\("\[T\][^\n]*\n', '\n', e)
+  e = e.replace('console.log("[T] Atomics.wait idx="+i+" t="+t);', '')
+  e = re.sub(r"\n *Module\.coroDump = function \(\) \{.*?\n      \};\n", "\n", e, flags=re.S)
 assert "[W]" not in e and "[T]" not in e.replace('"[T] thread " + routine + " threw "','').replace('"[T] mailbox check threw "','').replace('"[T] mailbox for unknown thread "','') or True
 open(REL + "Engine/engine.js", "w").write(e)
 

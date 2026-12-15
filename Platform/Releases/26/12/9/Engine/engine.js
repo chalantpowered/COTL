@@ -835,6 +835,9 @@ async function createWasm() {
       var FRESH = { g: [16777216n, 0n, 0, 0n, 0, 0, 0, 0n, 0n, 141512n, 141496n], ptr: 0 };
       var waiters = new Map(), stats = { waits: 0, wakes: 0, spawned: 0, done: 0 };
       Module.coroStats = stats;
+      var prom = new Map();
+      Module.coroPromising = function (idx) { var p = prom.get(idx); if (!p) prom.set(idx, p = WebAssembly.promising(wasmTable.get(BigInt(idx)))); return p; };
+      Module.coroWrap = function (fn) { var p = save().ptr; return function () { var c = reg.get(p); if (c) restore(c); return fn.apply(this, arguments); }; };
       var reg = new Map();
       var save = function () { var g = new Array(GV.length); for (var i = 0; i < GV.length; i++) g[i] = GV[i].value; return { g: g, ptr: Number(g[3]) }; };
       var restore = function (c) { for (var i = 0; i < GV.length; i++) GV[i].value = c.g[i]; };
@@ -7361,6 +7364,7 @@ function getFullscreenElement() {
 }
 /** @param {number=} timeout */ var safeSetTimeout = (func, timeout) => {
   runtimeKeepalivePush();
+  if (Module.coroWrap) func = Module.coroWrap(func);
   var id = safeSetTimeout.nextId++;
   safeSetTimeout.pending.set(id, setTimeout(() => {
     safeSetTimeout.pending.delete(id);
@@ -8246,6 +8250,7 @@ function _eglSwapBuffers(dpy, surface) {
    * @param {boolean=} noSetTiming
    */ var setMainLoop = (iterFunc, fps, simulateInfiniteLoop, arg, noSetTiming) => {
   assert(!MainLoop.func, "emscripten_set_main_loop: there can only be one main loop function at once");
+  if (Module.coroWrap) iterFunc = Module.coroWrap(iterFunc);
   MainLoop.func = iterFunc;
   MainLoop.arg = arg;
   var thisMainLoopId = MainLoop.currentlyRunningMainloop;
@@ -11658,12 +11663,18 @@ var clearImmediateWrapped = id => {
 var emClearImmediate;
 var emSetImmediate;
 var _emscripten_set_immediate = function(cb, userData) {
+  var ctxFn = (a1 => {
+    var pe = Module.coroPromising(cb);
+    var r = pe(BigInt(a1));
+    if (r && r.catch) r.catch(handleException);
+  });
+  if (Module.coroWrap) ctxFn = Module.coroWrap(ctxFn);
   cb = bigintToI53Checked(cb);
   userData = bigintToI53Checked(userData);
   runtimeKeepalivePush();
   return emSetImmediate(() => {
     runtimeKeepalivePop();
-    callUserCallback((a1 => getWasmTableEntry(cb).call(null, BigInt(a1))), userData);
+    callUserCallback(ctxFn, userData);
   });
 };
 var registerKeyEventCallback = (target, userData, useCapture, callbackfunc, eventTypeId, eventTypeString, targetThread) => {

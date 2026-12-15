@@ -48,5 +48,12 @@ secbody=bytes(out[eb:eb+es[2]]);cnt,q=leb(eb)
 cl=len(L(n))
 newbody=L(n+len(MUT))+secbody[cl:]+ent
 out=out[:es[0]]+b"\x07"+L(len(newbody))+newbody+out[es[1]+es[2]:]
-open("engine.patched.wasm","wb").write(out)
+open("/tmp/claude-0/s/815616507757/scratchpad/Work/engine.patched.wasm","wb").write(out)
 print("table",TS,"->",NT,"slots",TS,TS+1,"size",len(out))
+# report 2.5 GB of device memory so Unity sizes its pools for a 4 GB machine
+_p="/tmp/claude-0/s/815616507757/scratchpad/Work/engine.patched.wasm"
+_d=open(_p,"rb").read();pass
+open(_p,"wb").write(_d.replace(b"6291456",b"2621440"))
+_d=open(_p,"rb").read()
+_d=_d.replace(b"MemFree:         4194304 kB",b"MemFree:         1572864 kB").replace(b"MemAvailable:    4194304 kB",b"MemAvailable:    1572864 kB")
+open(_p,"wb").write(_d)
