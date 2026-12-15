@@ -884,7 +884,12 @@ async function createWasm() {
         return n;
       };
       var mk = function (bytes, imp) { return new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(bytes)), { env: imp }).exports; };
-      var W = mk([0,97,115,109,1,0,0,0, 1,8,1,96,3,126,127,124,1,127, 2,9,1,3,101,110,118,1,119,0,0, 3,2,1,0, 7,5,1,1,119,0,1, 10,12,1,10,0,32,0,32,1,32,2,16,0,11], { w: new WebAssembly.Suspending(wait) });
+      var waitFast = function (addr, val, ms) {
+        var a = Number(addr);
+        if (!(a & 3) && performance.now() - lastYield <= 6) { growMemViews(); if (HEAP32[a >> 2] !== (val | 0)) return -6; }
+        return wait(addr, val, ms);
+      };
+      var W = mk([0,97,115,109,1,0,0,0, 1,8,1,96,3,126,127,124,1,127, 2,9,1,3,101,110,118,1,119,0,0, 3,2,1,0, 7,5,1,1,119,0,1, 10,12,1,10,0,32,0,32,1,32,2,16,0,11], { w: new WebAssembly.Suspending(waitFast) });
       var K = mk([0,97,115,109,1,0,0,0, 1,7,1,96,2,126,127,1,127, 2,9,1,3,101,110,118,1,107,0,0, 3,2,1,0, 7,5,1,1,107,0,1, 10,10,1,8,0,32,0,32,1,16,0,11], { k: wake });
       wasmTable.set(TS, W.w);
       wasmTable.set(TS + 1n, K.k);

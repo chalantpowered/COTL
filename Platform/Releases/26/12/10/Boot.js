@@ -199,7 +199,9 @@ export default async function (Options) {
     Panel.append(Head, Body);
     document.body.appendChild(Panel);
     setInterval(Refresh, 500);
-    const Toggle = function () { Open = !Open; Panel.style.display = Open ? "flex" : "none"; Refresh(); };
+    const Place = function () { const Host = document.fullscreenElement || document.body; if (Panel.parentNode !== Host) Host.appendChild(Panel); };
+    document.addEventListener("fullscreenchange", Place);
+    const Toggle = function () { Open = !Open; if (Open) Place(); Panel.style.display = Open ? "flex" : "none"; Refresh(); };
     window.addEventListener("keydown", function (Event) { if (Event.key === "`" || Event.code === "Backquote") { Event.preventDefault(); Toggle(); } }, true);
     let Taps = [];
     document.addEventListener("click", function (Event) {
