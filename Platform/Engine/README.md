@@ -15,3 +15,7 @@ Status: boots Unity through graphics start-up (Vulkan over WebGL2) and into mana
 - The fake `/proc/meminfo` reports 2.5 GB so Unity sizes its pools for a 4 GB machine.
 
 Status: the game presents frames ("first Vulkan image presented"). In a software-GL container it runs at 2 to 5 fps. Open: memory (about 2.5 GB resident), start-up time, and checking on real hardware.
+
+## Compressed textures (finding, 26.12.10)
+
+`arc::vkgl::Format(VkFormat)` is a table lookup that covers VkFormat 2..130 only (8-byte entries at 22884816 in the patched wasm). VkFormat 131..184 (BC, ETC2, ASTC) return null, so the engine reports no compressed-format support and Unity decodes those textures to RGBA8 on the CPU. The wasm has no compressed GL enum constants either, so vkgl has no compressed upload path. Supporting ASTC/ETC2 means adding table entries and a compressed copy path to vkgl; it is not a flag flip. This costs memory and load time, not per-frame speed.
