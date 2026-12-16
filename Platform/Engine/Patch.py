@@ -1,4 +1,4 @@
-import sys
+import sys,os
 from Wasm import *
 def L(v):
     o=bytearray()
@@ -57,3 +57,8 @@ open(_p,"wb").write(_d.replace(b"6291456",b"2621440"))
 _d=open(_p,"rb").read()
 _d=_d.replace(b"MemFree:         4194304 kB",b"MemFree:         1572864 kB").replace(b"MemAvailable:    4194304 kB",b"MemAvailable:    1572864 kB")
 open(_p,"wb").write(_d)
+
+# Experimental compressed-texture patch (see README, "Compressed textures"); off by default because the game stalls before its first frame with it.
+if os.environ.get("COTL_GFX")=="1":
+    sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
+    import Gfx;Gfx.patch(_p)
