@@ -20,6 +20,12 @@ Status: the game presents frames ("first Vulkan image presented"). In a software
 
 `arc::vkgl::Format(VkFormat)` is a table lookup that covers VkFormat 2..130 only (8-byte entries at 22884816 in the patched wasm). VkFormat 131..184 (BC, ETC2, ASTC) return null, so the engine reports no compressed-format support and Unity decodes those textures to RGBA8 on the CPU. The wasm has no compressed GL enum constants either, so vkgl has no compressed upload path. Supporting ASTC/ETC2 means adding table entries and a compressed copy path to vkgl; it is not a flag flip. This costs memory and load time, not per-frame speed.
 
-### Experiment: compressed formats (opt-in, `COTL_GFX=1`)
+### Compressed formats on demand (26.12.11)
 
-`Gfx.py` patches the wasm (Format() asks `glGetString(0x7f000000+VkFormat)` for VkFormat 131..184, the feature queries ask `0x7e000000+k`); `Gfx.engine.js` is the matching engine.js block (builds the entries from the browser's ETC2/ASTC/BC extensions and redirects `texSubImage2D/3D` to `compressedTexSubImage*`). With it on, Unity queries ASTC formats and then never reaches its first frame (stalls after `SystemInfo`, in its time-boxed job runner); cause not found yet. Left off in releases.
+Add `#astc`, `#etc` or `#bc` to the launcher address to report that format family to Unity (several can be combined, e.g. `#astc,etc`). Off by default. Only families the browser exposes (WEBGL_compressed_texture_astc / _etc / _s3tc / EXT_texture_compression_rgtc / _bptc) are reported; a Mali GPU normally has ASTC and ETC2, no BC.
+
+How it works: `Gfx.py` patches the wasm (`Format(VkFormat)` asks `glGetString(0x7f000000+VkFormat)` for VkFormat 131..184, the feature queries ask `0x7e000000+k`); the matching block in `engine.js` (`cotlGfx*`) builds the entries and redirects `glTexSubImage2D/3D` with a compressed enum to `glCompressedTexSubImage2D/3D`.
+
+Why it used to stall: Unity's job-runner thread polls the clock in a loop that never waits, so on our single JS thread the GL and main threads starved once Unity had real work to poll for. Fix: `ClockGettime` (the guest-facing clock only; the host side must stay synchronous because it also runs in static initializers off the JSPI stack) now calls the futex-wait slot with `ms = -12345`, which `waitFast` treats as "yield if 4 ms have passed since the last yield".
+
+Also: the fake `MemTotal` is now 3328 MB so the game's own `GameSupportChecker` (needs 3100 MB+) stops complaining.

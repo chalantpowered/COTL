@@ -13,7 +13,7 @@ Single-file offline launcher for a Cult of the Lamb static build, run with Massi
 
 ## Releases
 
-Version 26.12.10 lives in `Platform/Releases/26/12/10/`.
+Version 26.12.11 lives in `Platform/Releases/26/12/11/`.
 
 ## Shipping
 
