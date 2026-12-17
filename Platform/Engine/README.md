@@ -29,3 +29,9 @@ How it works: `Gfx.py` patches the wasm (`Format(VkFormat)` asks `glGetString(0x
 Why it used to stall: Unity's job-runner thread polls the clock in a loop that never waits, so on our single JS thread the GL and main threads starved once Unity had real work to poll for. Fix: `ClockGettime` (the guest-facing clock only; the host side must stay synchronous because it also runs in static initializers off the JSPI stack) now calls the futex-wait slot with `ms = -12345`, which `waitFast` treats as "yield if 4 ms have passed since the last yield".
 
 Also: the fake `MemTotal` is now 3328 MB so the game's own `GameSupportChecker` (needs 3100 MB+) stops complaining.
+
+## Findings (memory and resolution), 26.12.11
+
+- Boot grows the wasm heap to ~1.6 GB within 10 s (thread stacks are 16 MiB each, `FreshMapping` is `sbrk`, none of it touched), then ~100 MB steps as the game loads; it reaches the 4080 MB ceiling after about 90 s. Only about 400-650 MB of the heap holds non-zero data, while the renderer process reaches 1.5-1.8 GB by 20 s and ~3.5 GB by 110 s in a software-GL container. The gap is most likely V8's compiled code for the 564 MB module plus tier-up, which a page cannot control. Real numbers from the Chromebook (log viewer) are needed before more memory work.
+- No `readPixels`, `finish` or `clientWaitSync` calls happen per frame, so there is no GL sync stall to remove.
+- The 1280x720 size comes from the guest's `SDL_CreateWindow` (immediates in `RunBrowserEngine` at two sites, plus pointer scaling in `Window::PumpEvents`/`ReleasePointers`/`UpdateDesktopJoystick`), not from the page, `emscripten_set_canvas_element_size` or `emscripten_get_canvas_element_size`; scaling those two did not change the swapchain. A resolution knob means patching those immediates consistently.
